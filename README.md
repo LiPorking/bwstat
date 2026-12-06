@@ -2,8 +2,10 @@
 
 A small personal client-side mod for Hypixel Bed Wars. It shows information only:
 
-- **Tab list:** each player's Bed Wars star, coloured by prestige, plus their FKDR.
-- **Above heads:** the star next to the player's name.
+- **Tab list:** each player's Bed Wars star, coloured by prestige.
+- **Above heads:** the star on its own line above the name tag, or right after the name.
+
+Invisible players are skipped, and the above-head line is hidden behind walls like any block.
 
 It has no cheat detection, no reporting and no gameplay changes. It only runs while
 you are on Hypixel in Bed Wars, either in a game or in a lobby.
@@ -20,14 +22,18 @@ you are on Hypixel in Bed Wars, either in a game or in a lobby.
 
 This is for my own use and is not distributed as a binary.
 
-## Commands
+## Use
 
-| Command | |
-| --- | --- |
-| `/bwstats` | Show status and help |
-| `/bwstats key <key>` | Set your Hypixel API key |
-| `/bwstats tab` / `head` / `fkdr` | Toggle each part |
-| `/bwstats clear` | Drop the cache and reload stats |
+`/bwstats` opens a menu where you choose what to show and where:
+
+- Stars in Tab: on / off
+- Stars Above Heads: on / off
+- Head Position: above the name, or next to it
+- Show On Me (F5): on / off
+- Paste API key: reads your key from the clipboard
+- Reload stats
+
+`/bwstats key <key>` sets the key from chat instead.
 
 ## Build
 

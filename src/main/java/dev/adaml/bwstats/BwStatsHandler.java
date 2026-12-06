@@ -10,7 +10,16 @@ import net.minecraft.scoreboard.ScorePlayerTeam;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.IChatComponent;
+import net.minecraft.client.gui.FontRenderer;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.WorldRenderer;
+import net.minecraft.client.renderer.entity.RenderManager;
+import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraftforge.client.event.RenderLivingEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import org.lwjgl.opengl.GL11;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
@@ -22,9 +31,10 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Tab list: writes "[star] name | fkdr" into each entry's tab display name (and puts the server's own
+ * Tab list: writes "[star] name" into each entry's tab display name (and puts the server's own
  * name back when it is switched off or you leave Bed Wars).
- * Above the head: adds the star after the name through Forge's NameFormat event.
+ * Above the head: either its own line drawn above the name tag, or added after the name through
+ * Forge's NameFormat event. Invisible players are skipped and the line does not show through walls.
  */
 public class BwStatsHandler {
 
@@ -38,6 +48,7 @@ public class BwStatsHandler {
     private final Map<UUID, String> headTags = new HashMap<UUID, String>();
 
     private int ticks;
+    public boolean openMenuNextTick;
 
     private BwStatsHandler() {
     }
@@ -63,10 +74,17 @@ public class BwStatsHandler {
 
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || ++this.ticks % 5 != 0) {
+        if (event.phase != TickEvent.Phase.END) {
             return;
         }
         Minecraft mc = Minecraft.getMinecraft();
+        if (this.openMenuNextTick) {
+            this.openMenuNextTick = false;
+            mc.displayGuiScreen(new GuiBwStats());
+        }
+        if (++this.ticks % 5 != 0) {
+            return;
+        }
         NetHandlerPlayClient net = mc.getNetHandler();
         if (mc.theWorld == null || net == null) {
             this.original.clear();
@@ -96,7 +114,8 @@ public class BwStatsHandler {
 
         for (EntityPlayer player : mc.theWorld.playerEntities) {
             UUID id = player.getUniqueID();
-            PlayerStats stats = active && BwStatsConfig.head ? HypixelApi.get(id) : null;
+            boolean wanted = active && BwStatsConfig.head && (player != mc.thePlayer || BwStatsConfig.self);
+            PlayerStats stats = wanted ? HypixelApi.get(id) : null;
             String tag = stats == null ? null : stats.starTag();
             String old = this.headTags.get(id);
             if (tag == null ? old != null : !tag.equals(old)) {
@@ -139,9 +158,6 @@ public class BwStatsHandler {
         String name = base != null ? base.getFormattedText()
                 : ScorePlayerTeam.formatPlayerName(info.getPlayerTeam(), info.getGameProfile().getName());
         String text = stats.starTag() + " §r" + name;
-        if (BwStatsConfig.fkdr && !stats.nicked) {
-            text += " §8| " + stats.fkdrTag();
-        }
         if (mine != null && current == mine && text.equals(mine.getFormattedText())) {
             return;
         }
@@ -154,9 +170,63 @@ public class BwStatsHandler {
     @SubscribeEvent
     public void onNameFormat(PlayerEvent.NameFormat event) {
         String tag = this.headTags.get(event.entityPlayer.getUniqueID());
-        if (tag != null) {
+        if (tag != null && !BwStatsConfig.headAbove) {
             event.displayname = event.displayname + " " + tag;
         }
+    }
+
+    /** Own line above the name tag ("Above name" mode). */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @SubscribeEvent
+    public void onRenderSpecials(RenderLivingEvent.Specials.Post event) {
+        if (!BwStatsConfig.headAbove || !(event.entity instanceof EntityPlayer)) {
+            return;
+        }
+        EntityLivingBase entity = event.entity;
+        String tag = this.headTags.get(entity.getUniqueID());
+        Minecraft mc = Minecraft.getMinecraft();
+        if (tag == null || mc.thePlayer == null || entity.isInvisibleToPlayer(mc.thePlayer)
+                || entity.isPlayerSleeping() || entity.riddenByEntity != null) {
+            return;
+        }
+        if (mc.getRenderViewEntity() != null && entity.getDistanceSqToEntity(mc.getRenderViewEntity()) > 64.0D * 64.0D) {
+            return;
+        }
+
+        FontRenderer font = mc.fontRendererObj;
+        RenderManager rm = mc.getRenderManager();
+        float scale = 0.016666668F * 1.6F;
+        float lift = entity.isSneaking() ? 0.25F : 0.0F;
+
+        GlStateManager.pushMatrix();
+        GlStateManager.translate((float) event.x, (float) event.y + entity.height + 0.5F + 0.27F - lift, (float) event.z);
+        GL11.glNormal3f(0.0F, 1.0F, 0.0F);
+        GlStateManager.rotate(-rm.playerViewY, 0.0F, 1.0F, 0.0F);
+        GlStateManager.rotate(rm.playerViewX, 1.0F, 0.0F, 0.0F);
+        GlStateManager.scale(-scale, -scale, scale);
+        GlStateManager.disableLighting();
+        GlStateManager.depthMask(false); // depth test stays on: hidden behind walls like any block
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
+
+        int half = font.getStringWidth(tag) / 2;
+        Tessellator tess = Tessellator.getInstance();
+        WorldRenderer wr = tess.getWorldRenderer();
+        GlStateManager.disableTexture2D();
+        wr.begin(7, DefaultVertexFormats.POSITION_COLOR);
+        wr.pos(-half - 1, -1, 0.0D).color(0.0F, 0.0F, 0.0F, 0.25F).endVertex();
+        wr.pos(-half - 1, 8, 0.0D).color(0.0F, 0.0F, 0.0F, 0.25F).endVertex();
+        wr.pos(half + 1, 8, 0.0D).color(0.0F, 0.0F, 0.0F, 0.25F).endVertex();
+        wr.pos(half + 1, -1, 0.0D).color(0.0F, 0.0F, 0.0F, 0.25F).endVertex();
+        tess.draw();
+        GlStateManager.enableTexture2D();
+        font.drawString(tag, -half, 0, 0xFFFFFFFF);
+
+        GlStateManager.depthMask(true);
+        GlStateManager.enableLighting();
+        GlStateManager.disableBlend();
+        GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+        GlStateManager.popMatrix();
     }
 
     /** Drop every tag and put the server's tab names back (used when settings change). */

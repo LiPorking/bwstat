@@ -14,7 +14,9 @@ public class BwStatsConfig {
     public static String apiKey = "";
     public static boolean tab = true;
     public static boolean head = true;
-    public static boolean fkdr = true;
+    /** true = its own line above the name tag, false = right after the name. */
+    public static boolean headAbove = true;
+    public static boolean self = false;
 
     public static void load() {
         if (file == null || !file.isFile()) {
@@ -26,7 +28,8 @@ public class BwStatsConfig {
             apiKey = p.getProperty("apiKey", "").trim();
             tab = Boolean.parseBoolean(p.getProperty("tab", "true"));
             head = Boolean.parseBoolean(p.getProperty("head", "true"));
-            fkdr = Boolean.parseBoolean(p.getProperty("fkdr", "true"));
+            headAbove = Boolean.parseBoolean(p.getProperty("headAbove", "true"));
+            self = Boolean.parseBoolean(p.getProperty("self", "false"));
         } catch (IOException ignored) {
             // defaults
         }
@@ -40,7 +43,8 @@ public class BwStatsConfig {
         p.setProperty("apiKey", apiKey);
         p.setProperty("tab", Boolean.toString(tab));
         p.setProperty("head", Boolean.toString(head));
-        p.setProperty("fkdr", Boolean.toString(fkdr));
+        p.setProperty("headAbove", Boolean.toString(headAbove));
+        p.setProperty("self", Boolean.toString(self));
         file.getParentFile().mkdirs();
         try (FileOutputStream out = new FileOutputStream(file)) {
             p.store(out, "BedWars Stats");

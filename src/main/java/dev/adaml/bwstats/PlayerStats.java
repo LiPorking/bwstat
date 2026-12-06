@@ -39,13 +39,4 @@ public final class PlayerStats {
         }
         return sb.toString();
     }
-
-    public String fkdrTag() {
-        if (this.nicked) {
-            return "";
-        }
-        double v = fkdr();
-        String color = v < 1 ? "§7" : v < 2 ? "§f" : v < 3 ? "§e" : v < 5 ? "§6" : v < 10 ? "§c" : "§4";
-        return color + String.format(java.util.Locale.ROOT, "%.2f", v);
-    }
 }
