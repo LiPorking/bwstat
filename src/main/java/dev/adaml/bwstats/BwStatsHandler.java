@@ -16,13 +16,10 @@ import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.WorldRenderer;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
-import net.minecraft.entity.EntityLivingBase;
-import net.minecraft.client.gui.GuiPlayerTabOverlay;
-import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.entity.Entity;
 import net.minecraft.scoreboard.Scoreboard;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
-import net.minecraftforge.client.event.RenderLivingEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.client.event.RenderWorldLastEvent;
 import org.lwjgl.opengl.GL11;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
@@ -37,8 +34,8 @@ import java.util.UUID;
 /**
  * Tab list: writes "[star] name" into each entry's tab display name (and puts the server's own
  * name back when it is switched off or you leave Bed Wars).
- * Above the head: either its own line drawn above the name tag, or added after the name through
- * Forge's NameFormat event. Invisible players are skipped and the line does not show through walls.
+ * Above the head: drawn by the mod after the world (Lunar draws name tags itself, so name hooks
+ * never fire), either on its own line above the name tag or right next to the name. Invisible players are skipped and the line does not show through walls.
  */
 public class BwStatsHandler {
 
@@ -170,91 +167,72 @@ public class BwStatsHandler {
         this.ours.put(id, next);
     }
 
-    /** Fires when vanilla asks for a player's name above the head. */
+
+    /** Replaces the vanilla tab list with one laid out to fill the screen (see {@link TabRenderer}). */
     @SubscribeEvent
-    public void onNameFormat(PlayerEvent.NameFormat event) {
-        String tag = this.headTags.get(event.entityPlayer.getUniqueID());
-        if (tag != null && !BwStatsConfig.headAbove) {
-            event.displayname = event.displayname + " " + tag;
+    public void onTabPre(RenderGameOverlayEvent.Pre event) {
+        if (event.type != RenderGameOverlayEvent.ElementType.PLAYER_LIST || !BwStatsConfig.fitTab
+                || !onHypixel() || !(BwStatsConfig.everywhere || inBedWars())) {
+            return;
         }
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.theWorld == null || mc.getNetHandler() == null || !TabRenderer.available()) {
+            return;
+        }
+        event.setCanceled(true);
+        Scoreboard board = mc.theWorld.getScoreboard();
+        TabRenderer.render(event.resolution.getScaledWidth(), event.resolution.getScaledHeight(),
+                board, board.getObjectiveInDisplaySlot(0));
     }
 
     /**
-     * Vanilla caps the tab list at the screen width, so longer names (ours, with the star) run into
-     * the next column. When that would happen, draw the tab list ourselves as if the screen were wide
-     * enough, then scale it down to fit.
+     * Own line above the name tag ("Above name" mode). Drawn after the world rather than from the
+     * name-tag hook, because Lunar draws name tags itself and never fires that hook.
      */
     @SubscribeEvent
-    public void onTabPre(RenderGameOverlayEvent.Pre event) {
-        if (event.type != RenderGameOverlayEvent.ElementType.PLAYER_LIST || !BwStatsConfig.tab
-                || this.ours.isEmpty()) {
+    public void onRenderWorld(RenderWorldLastEvent event) {
+        if (!BwStatsConfig.head || this.headTags.isEmpty()) {
             return;
         }
         Minecraft mc = Minecraft.getMinecraft();
-        NetHandlerPlayClient net = mc.getNetHandler();
-        if (mc.theWorld == null || net == null) {
+        Entity view = mc.getRenderViewEntity();
+        if (mc.theWorld == null || mc.thePlayer == null || view == null) {
             return;
         }
-        GuiPlayerTabOverlay tab = mc.ingameGUI.getTabList();
-        Scoreboard board = mc.theWorld.getScoreboard();
-        ScoreObjective listObjective = board.getObjectiveInDisplaySlot(0);
-
-        int count = Math.min(80, net.getPlayerInfoMap().size());
-        int nameWidth = 0;
-        int seen = 0;
-        for (NetworkPlayerInfo info : net.getPlayerInfoMap()) {
-            if (seen++ >= 80) {
-                break;
+        RenderManager rm = mc.getRenderManager();
+        float pt = event.partialTicks;
+        for (EntityPlayer player : mc.theWorld.playerEntities) {
+            String tag = this.headTags.get(player.getUniqueID());
+            if (tag == null || player.isInvisibleToPlayer(mc.thePlayer) || player.isPlayerSleeping() || player.isDead) {
+                continue;
             }
-            nameWidth = Math.max(nameWidth, mc.fontRendererObj.getStringWidth(tab.getPlayerName(info)));
+            if (player == view && mc.gameSettings.thirdPersonView == 0) {
+                continue;
+            }
+            if (player.getDistanceSqToEntity(view) > 64.0D * 64.0D) {
+                continue;
+            }
+            double x = player.lastTickPosX + (player.posX - player.lastTickPosX) * pt - rm.viewerPosX;
+            double y = player.lastTickPosY + (player.posY - player.lastTickPosY) * pt - rm.viewerPosY;
+            double z = player.lastTickPosZ + (player.posZ - player.lastTickPosZ) * pt - rm.viewerPosZ;
+            double lift = player.height + 0.5D - (player.isSneaking() ? 0.25D : 0.0D);
+            if (BwStatsConfig.headAbove) {
+                drawTag(mc, rm, tag, 0, x, y + lift + 0.27D * BwStatsConfig.headLines, z);
+            } else {
+                // same line as the name tag, just to the right of it (+5 for Lunar's icon on the left)
+                int nameW = mc.fontRendererObj.getStringWidth(player.getDisplayName().getFormattedText());
+                int tagW = mc.fontRendererObj.getStringWidth(tag);
+                drawTag(mc, rm, tag, (nameW + 5) / 2 + 4 + tagW / 2, x, y + lift, z);
+            }
         }
-        int columns = 1;
-        int rows = count;
-        while (rows > 20) {
-            columns++;
-            rows = (count + columns - 1) / columns;
-        }
-        // same pieces vanilla adds per column: head (9), ping bars (13), the list objective
-        int columnWidth = nameWidth + 9 + 13 + (listObjective != null ? 30 : 0);
-        int needed = columns * columnWidth + 50; // vanilla keeps 50 px free
-
-        int screen = new ScaledResolution(mc).getScaledWidth();
-        if (needed <= screen) {
-            return; // fits, let vanilla draw it
-        }
-        event.setCanceled(true);
-        float scale = (float) screen / needed;
-        GlStateManager.pushMatrix();
-        GlStateManager.scale(scale, scale, 1.0F);
-        tab.renderPlayerlist(needed, board, listObjective);
-        GlStateManager.popMatrix();
     }
 
-    /** Own line above the name tag ("Above name" mode). */
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    @SubscribeEvent
-    public void onRenderSpecials(RenderLivingEvent.Specials.Post event) {
-        if (!BwStatsConfig.headAbove || !(event.entity instanceof EntityPlayer)) {
-            return;
-        }
-        EntityLivingBase entity = event.entity;
-        String tag = this.headTags.get(entity.getUniqueID());
-        Minecraft mc = Minecraft.getMinecraft();
-        if (tag == null || mc.thePlayer == null || entity.isInvisibleToPlayer(mc.thePlayer)
-                || entity.isPlayerSleeping()) {
-            return;
-        }
-        if (mc.getRenderViewEntity() != null && entity.getDistanceSqToEntity(mc.getRenderViewEntity()) > 64.0D * 64.0D) {
-            return;
-        }
-
+    private static void drawTag(Minecraft mc, RenderManager rm, String tag, int shiftX, double x, double y, double z) {
         FontRenderer font = mc.fontRendererObj;
-        RenderManager rm = mc.getRenderManager();
         float scale = 0.016666668F * 1.6F;
-        float lift = entity.isSneaking() ? 0.25F : 0.0F;
 
         GlStateManager.pushMatrix();
-        GlStateManager.translate((float) event.x, (float) event.y + entity.height + 0.5F + 0.27F - lift, (float) event.z);
+        GlStateManager.translate((float) x, (float) y, (float) z);
         GL11.glNormal3f(0.0F, 1.0F, 0.0F);
         GlStateManager.rotate(-rm.playerViewY, 0.0F, 1.0F, 0.0F);
         GlStateManager.rotate(rm.playerViewX, 1.0F, 0.0F, 0.0F);
@@ -264,6 +242,7 @@ public class BwStatsHandler {
         GlStateManager.enableBlend();
         GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
 
+        GlStateManager.translate(shiftX, 0.0F, 0.0F);
         int half = font.getStringWidth(tag) / 2;
         Tessellator tess = Tessellator.getInstance();
         WorldRenderer wr = tess.getWorldRenderer();

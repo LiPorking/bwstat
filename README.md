@@ -8,8 +8,9 @@ A small personal client-side mod for Hypixel Bed Wars. It shows information only
 Invisible players are skipped, and the above-head line is hidden behind walls like any block.
 
 It has no cheat detection, no reporting and no gameplay changes. It runs on Hypixel, in lobbies too; the menu can limit it to Bed Wars only.
-When the starred names make the tab list too wide, the list is scaled down to fit instead of
-names running into each other.
+The tab list is still drawn by vanilla, so it looks the same and keeps Lunar's icons. A small
+mixin lets it use more than 20 rows per column; the mod picks the row count that fits the screen
+best and only scales the list down if it still does not fit. Hypixel's `[NPC]` filler entries can be hidden.
 
 ## Hypixel API use
 
@@ -31,7 +32,10 @@ This is for my own use and is not distributed as a binary.
 - Stars Above Heads: on / off
 - Head Position: above the name, or next to it
 - Show On Me (F5): on / off
+- Star Height: 1-4 lines above the name (2 clears Lunar's "Level:" line)
 - Show In: all of Hypixel, or Bed Wars only
+- Tab Fits Screen: on / off (off = vanilla tab)
+- Hide NPCs in Tab: on / off
 - Paste API key: reads your key from the clipboard
 - Reload stats
 

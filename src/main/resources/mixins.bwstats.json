@@ -1,0 +1,14 @@
+{
+  "required": false,
+  "package": "dev.adaml.bwstats.mixin",
+  "refmap": "mixins.bwstats.refmap.json",
+  "target": "@env(DEFAULT)",
+  "compatibilityLevel": "JAVA_8",
+  "minVersion": "0.7",
+  "injectors": {
+    "defaultRequire": 0
+  },
+  "client": [
+    "MixinGuiPlayerTabOverlay"
+  ]
+}
