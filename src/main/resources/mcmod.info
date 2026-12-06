@@ -1,0 +1,17 @@
+[
+  {
+    "modid": "bwstats",
+    "name": "BedWars Stats",
+    "description": "Hypixel Bed Wars stars and FKDR in the tab list, and stars above players' heads. Stats only - no cheat detection.",
+    "version": "1.0.0",
+    "mcversion": "1.8.9",
+    "authorList": ["adaml"],
+    "credits": "",
+    "logoFile": "",
+    "url": "",
+    "updateUrl": "",
+    "parent": "",
+    "screenshots": [],
+    "dependencies": []
+  }
+]

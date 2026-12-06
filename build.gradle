@@ -1,0 +1,100 @@
+plugins {
+    id "java"
+    id "gg.essential.loom" version "1.15.+"
+    id "dev.architectury.architectury-pack200" version "0.1.3"
+}
+
+group = "dev.adaml"
+version = "1.0.0"
+
+base {
+    archivesName = "BedWarsStats-1.8.9"
+}
+
+loom {
+    forge {
+        pack200Provider = new dev.architectury.pack200.java.Pack200Adapter()
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven { url = "https://repo.essential.gg/repository/maven-public" }
+    maven { url = "https://maven.minecraftforge.net" }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:1.8.9"
+    mappings "de.oceanlabs.mcp:mcp_stable:22-1.8.9"
+    forge "net.minecraftforge:forge:1.8.9-11.15.1.2318-1.8.9"
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = "UTF-8"
+    options.release = 8
+}
+
+// Ship as a coremod. Lunar Client's Forge puts external mod jars on the classpath rather
+// than through FML's mod discoverer, and a classpath jar is only loaded as a mod when
+// ForceLoadAsMod is set - without this the jar is skipped with no error at all.
+// FMLCorePluginContainsFMLMod tells FML to also scan the jar for the @Mod class.
+// Plain Forge ignores the whole arrangement, so this stays compatible either way.
+jar {
+    manifest.attributes(
+        "FMLCorePlugin": "dev.adaml.bwstats.BwStatsLoadingPlugin",
+        "FMLCorePluginContainsFMLMod": "true",
+        "ForceLoadAsMod": "true"
+    )
+}
+// Drop every finished build straight into the game's mods folders.
+// Set the *_mods_dir properties in gradle.properties; blank one out to turn it off.
+tasks.register('installMod') {
+    // remapJar, not jar: with Loom the plain 'jar' output is the unremapped dev jar.
+    dependsOn tasks.named('remapJar')
+
+    def modsDirPaths = ['lunar_mods_dir', 'lunar_forge_mods_dir']
+            .collect { providers.gradleProperty(it).getOrElse('') }
+            .findAll { !it.trim().isEmpty() }
+    def jarFile = tasks.named('remapJar').flatMap { it.archiveFile }
+    def baseName = project.base.archivesName
+
+    doLast {
+        if (modsDirPaths.isEmpty()) {
+            logger.lifecycle('installMod: no mods dir is set, skipping.')
+            return
+        }
+
+        def built = jarFile.get().asFile
+        def prefix = baseName.get() + '-'
+
+        modsDirPaths.each { path ->
+            def modsDir = file(path)
+            if (!modsDir.isDirectory()) {
+                logger.warn("installMod: ${modsDir} does not exist, skipping.")
+                return
+            }
+
+            // Forge aborts if two jars declare the same modid, so clear earlier builds first.
+            modsDir.listFiles()?.each { existing ->
+                if (existing.isFile() && existing.name.startsWith(prefix) && existing.name.endsWith('.jar')) {
+                    existing.delete()
+                }
+            }
+
+            java.nio.file.Files.copy(
+                    built.toPath(),
+                    new File(modsDir, built.name).toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            logger.lifecycle("installMod: ${built.name} -> ${modsDir}")
+        }
+    }
+}
+
+tasks.named('build') {
+    finalizedBy tasks.named('installMod')
+}

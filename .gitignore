@@ -1,0 +1,8 @@
+.gradle/
+build/
+run/
+out/
+.idea/
+*.iml
+# never commit a config: it holds your Hypixel API key
+*.cfg
