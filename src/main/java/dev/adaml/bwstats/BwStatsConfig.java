@@ -17,6 +17,8 @@ public class BwStatsConfig {
     /** true = its own line above the name tag, false = right after the name. */
     public static boolean headAbove = true;
     public static boolean self = false;
+    /** true = everywhere on Hypixel (lobbies too), false = only where the sidebar says BED WARS. */
+    public static boolean everywhere = true;
 
     public static void load() {
         if (file == null || !file.isFile()) {
@@ -30,6 +32,7 @@ public class BwStatsConfig {
             head = Boolean.parseBoolean(p.getProperty("head", "true"));
             headAbove = Boolean.parseBoolean(p.getProperty("headAbove", "true"));
             self = Boolean.parseBoolean(p.getProperty("self", "false"));
+            everywhere = Boolean.parseBoolean(p.getProperty("everywhere", "true"));
         } catch (IOException ignored) {
             // defaults
         }
@@ -45,6 +48,7 @@ public class BwStatsConfig {
         p.setProperty("head", Boolean.toString(head));
         p.setProperty("headAbove", Boolean.toString(headAbove));
         p.setProperty("self", Boolean.toString(self));
+        p.setProperty("everywhere", Boolean.toString(everywhere));
         file.getParentFile().mkdirs();
         try (FileOutputStream out = new FileOutputStream(file)) {
             p.store(out, "BedWars Stats");

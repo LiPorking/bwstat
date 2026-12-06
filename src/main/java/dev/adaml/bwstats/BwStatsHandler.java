@@ -17,6 +17,10 @@ import net.minecraft.client.renderer.WorldRenderer;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.client.gui.GuiPlayerTabOverlay;
+import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.scoreboard.Scoreboard;
+import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderLivingEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import org.lwjgl.opengl.GL11;
@@ -92,7 +96,7 @@ public class BwStatsHandler {
             this.headTags.clear();
             return;
         }
-        boolean active = onHypixel() && inBedWars();
+        boolean active = onHypixel() && (BwStatsConfig.everywhere || inBedWars());
 
         if (active && BwStatsConfig.apiKey.isEmpty()) {
             HypixelApi.warn("§eNo Hypixel API key yet. Get one at §fdeveloper.hypixel.net§e, then type §f/bwstats key <key>");
@@ -175,6 +179,57 @@ public class BwStatsHandler {
         }
     }
 
+    /**
+     * Vanilla caps the tab list at the screen width, so longer names (ours, with the star) run into
+     * the next column. When that would happen, draw the tab list ourselves as if the screen were wide
+     * enough, then scale it down to fit.
+     */
+    @SubscribeEvent
+    public void onTabPre(RenderGameOverlayEvent.Pre event) {
+        if (event.type != RenderGameOverlayEvent.ElementType.PLAYER_LIST || !BwStatsConfig.tab
+                || this.ours.isEmpty()) {
+            return;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        NetHandlerPlayClient net = mc.getNetHandler();
+        if (mc.theWorld == null || net == null) {
+            return;
+        }
+        GuiPlayerTabOverlay tab = mc.ingameGUI.getTabList();
+        Scoreboard board = mc.theWorld.getScoreboard();
+        ScoreObjective listObjective = board.getObjectiveInDisplaySlot(0);
+
+        int count = Math.min(80, net.getPlayerInfoMap().size());
+        int nameWidth = 0;
+        int seen = 0;
+        for (NetworkPlayerInfo info : net.getPlayerInfoMap()) {
+            if (seen++ >= 80) {
+                break;
+            }
+            nameWidth = Math.max(nameWidth, mc.fontRendererObj.getStringWidth(tab.getPlayerName(info)));
+        }
+        int columns = 1;
+        int rows = count;
+        while (rows > 20) {
+            columns++;
+            rows = (count + columns - 1) / columns;
+        }
+        // same pieces vanilla adds per column: head (9), ping bars (13), the list objective
+        int columnWidth = nameWidth + 9 + 13 + (listObjective != null ? 30 : 0);
+        int needed = columns * columnWidth + 50; // vanilla keeps 50 px free
+
+        int screen = new ScaledResolution(mc).getScaledWidth();
+        if (needed <= screen) {
+            return; // fits, let vanilla draw it
+        }
+        event.setCanceled(true);
+        float scale = (float) screen / needed;
+        GlStateManager.pushMatrix();
+        GlStateManager.scale(scale, scale, 1.0F);
+        tab.renderPlayerlist(needed, board, listObjective);
+        GlStateManager.popMatrix();
+    }
+
     /** Own line above the name tag ("Above name" mode). */
     @SuppressWarnings({"rawtypes", "unchecked"})
     @SubscribeEvent
@@ -186,7 +241,7 @@ public class BwStatsHandler {
         String tag = this.headTags.get(entity.getUniqueID());
         Minecraft mc = Minecraft.getMinecraft();
         if (tag == null || mc.thePlayer == null || entity.isInvisibleToPlayer(mc.thePlayer)
-                || entity.isPlayerSleeping() || entity.riddenByEntity != null) {
+                || entity.isPlayerSleeping()) {
             return;
         }
         if (mc.getRenderViewEntity() != null && entity.getDistanceSqToEntity(mc.getRenderViewEntity()) > 64.0D * 64.0D) {
